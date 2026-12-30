@@ -1,6 +1,27 @@
+
+# Visual Studio
 .vs/
 **/.vs/
-**/bin/
-**/obj/
 *.user
 *.suo
+
+# Build files
+**/bin/
+**/obj/
+
+# Local configuration and secrets
+appsettings.Development.json
+.env
+.env.*
+!.env.example
+
+# Logs
+*.log
+
+# Temporary files
+*.tmp
+*.bak
+
+# Operating system
+.DS_Store
+Thumbs.db
