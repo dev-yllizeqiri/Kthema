@@ -1,8 +1,5 @@
 ﻿using Kthema.API.Models;
 using Microsoft.EntityFrameworkCore;
-using Kthema.API.Enums;
-
-
 
 namespace Kthema.API.Data
 {
@@ -20,11 +17,23 @@ namespace Kthema.API.Data
             modelBuilder.Entity<Item>()
                 .Property(i => i.Type)
                 .HasConversion<string>();
+
+            modelBuilder.Entity<ItemRequest>()
+                .HasOne(ir => ir.Item)
+                .WithMany()
+                .HasForeignKey(ir => ir.ItemId)
+                .OnDelete(DeleteBehavior.NoAction);
+
+            modelBuilder.Entity<ItemRequest>()
+                .HasOne(ir => ir.User)
+                .WithMany()
+                .HasForeignKey(ir => ir.UserId)
+                .OnDelete(DeleteBehavior.NoAction);
         }
+
         public DbSet<User> Users { get; set; }
-
         public DbSet<Item> Items { get; set; }
-
+        public DbSet<ItemRequest> ItemRequests { get; set; }
         public DbSet<Category> Categories { get; set; }
     }
 }

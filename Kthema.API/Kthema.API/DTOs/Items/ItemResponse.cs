@@ -1,5 +1,4 @@
-﻿
-using Kthema.API.Enums;
+﻿using Kthema.API.Enums;
 
 namespace Kthema.API.DTOs.Items
 {
@@ -24,5 +23,9 @@ namespace Kthema.API.DTOs.Items
         public int UserId { get; set; }
 
         public string? PublishedBy { get; set; }
+
+        public string? ImageUrl { get; set; }
+
+        public ItemStatus Status { get; set; }
     }
 }
