@@ -50,14 +50,14 @@ const DEFAULT_CONTACT: OrgContactInfo = {
   orgName: 'Kthema',
   email: 'kthema@gmail.com',
   phone: '044361053',
-  hours: 'E hënë – E diel, 08:00 – 21:00',
+  hours: 'E hënë â€“ E diel, 08:00 â€“ 21:00',
   address: 'Prishtinë',
 };
 
 const PARTNERS: PartnerOrg[] = [
   {
     id: 'prishtina-mall',
-    name: 'Prishtina Mall',
+    name: 'Komuna e Prishtinës',
     roleLabel: 'Partner zyrtar',
     city: 'Prishtinë',
     badgeClass: 'from-blue-600 to-indigo-600',
@@ -162,7 +162,7 @@ export function OrgDashboardPage() {
                 </h1>
                 <p className="mt-1 text-sm text-slate-300">
                   {user
-                    ? `Kyçur si ${user.email} (${user.role}) — të dhënat e kontaktit dhe bashkëpunimet.`
+                    ? `Kyçur si ${user.email} (${user.role}) â€” të dhënat e kontaktit dhe bashkëpunimet.`
                     : 'Të dhënat e kontaktit dhe partnerët zyrtarë të Kthema.'}
                 </p>
               </div>
@@ -315,7 +315,7 @@ export function OrgDashboardPage() {
               </h2>
             </div>
             <span className="text-xs text-slate-500">
-              Lëvizje automatike · kaloni miun për pauzë
+              Lëvizje automatike Â· kaloni miun për pauzë
             </span>
           </div>
 
@@ -330,7 +330,7 @@ export function OrgDashboardPage() {
                   <div className="min-w-0">
                     <p className="truncate text-sm font-bold text-slate-900">{partner.name}</p>
                     <p className="truncate text-xs text-slate-500">
-                      {partner.roleLabel} · {partner.city}
+                      {partner.roleLabel} Â· {partner.city}
                     </p>
                   </div>
                 </div>
@@ -347,7 +347,7 @@ export function OrgDashboardPage() {
     if (!isOrgStaff || !user) return null;
     const matchedUser = users.find((u) => u.email === user.email || u.id === user.id);
     const loc = locations.find((l) => l.id === matchedUser?.assignedLocationId);
-    return loc?.name ?? locations[0]?.name ?? 'Prishtina Mall';
+    return loc?.name ?? locations[0]?.name ?? 'Komuna e Prishtinës';
   })();
 
   const scopedItems = isOrgStaff && assignedLocationName

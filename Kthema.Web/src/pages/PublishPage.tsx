@@ -1,239 +1,409 @@
-import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { useForm } from 'react-hook-form';
-import { zodResolver } from '@hookform/resolvers/zod';
-import { z } from 'zod';
-import { CheckCircle2, Sparkles } from 'lucide-react';
-import { useAuth } from '../context/AuthContext';
-import { useKthemaStore } from '../store/kthemaStore';
-import { PhotoUploadField } from '../components/PhotoUploadField';
+import React, { useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { PublishSimilarMatches } from "../components/PublishSimilarMatches";
+import type { ItemKind, SearchableItem } from "../utils/searchItems";
 
-const publishSchema = z.object({
-  type: z.enum(['LOST', 'FOUND']),
-  title: z.string().min(3, 'Titulli duhet të ketë të paktën 3 karaktere.'),
-  category: z.string().min(1, 'Zgjidhni një kategori.'),
-  location: z.string().min(2, 'Shkruani ose zgjidhni lokacionin.'),
-  dateOccurred: z.string().min(1, 'Zgjidhni datën.'),
-  description: z.string().min(10, 'Përshkrimi duhet të ketë të paktën 10 karaktere.'),
-  imageUrl: z
-    .string()
-    .url('Vendosni një URL të vlefshme ose lëreni bosh.')
-    .optional()
-    .or(z.literal('')),
-});
+const KOSOVO_MUNICIPALITIES = [
+  "Komuna e Prishtinës",
+  "Komuna e Prizrenit",
+  "Komuna e Pejës",
+  "Komuna e Gjakovës",
+  "Komuna e Gjilanit",
+  "Komuna e Ferizajt",
+  "Komuna e Mitrovicës së Jugut",
+  "Komuna e Mitrovicës së Veriut",
+  "Komuna e Vushtrrisë",
+  "Komuna e Podujevës",
+  "Komuna e Suharekës",
+  "Komuna e Rahovecit",
+  "Komuna e Malishevës",
+  "Komuna e Lipjanit",
+  "Komuna e Fushë Kosovës",
+  "Komuna e Drenasit",
+  "Komuna e Skënderajt",
+  "Komuna e Istogut",
+  "Komuna e Klinës",
+  "Komuna e Deçanit",
+  "Komuna e Kamenicës",
+  "Komuna e Vitisë",
+  "Komuna e Kaçanikut",
+  "Komuna e Shtimes",
+  "Komuna e Obiliqit",
+  "Komuna e Dragashit",
+] as const;
 
-type PublishFormData = z.infer<typeof publishSchema>;
+const DEFAULT_CATEGORIES = [
+  "Dokumente & ID",
+  "Çelësa",
+  "Kuletë & Çanta",
+  "Telefona & Elektronikë",
+  "Rroba & Aksesorë",
+  "Kafshë shtëpiake",
+  "Të tjera",
+] as const;
 
-export function PublishPage() {
+const STORAGE_KEY = "kthema_local_items";
+
+function readLocalItems(): SearchableItem[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeLocalItems(items: SearchableItem[]): void {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
+  } catch {
+    // Injoro nëse storage është i bllokuar
+  }
+}
+
+export const PublishPage: React.FC = () => {
   const navigate = useNavigate();
-  const { user } = useAuth();
-  const { locations, users, addItem } = useKthemaStore();
-  const [submitted, setSubmitted] = useState(false);
-  const [photos, setPhotos] = useState<File[]>([]);
-  const isOrgStaff = user?.role === 'ORG_STAFF';
 
-  const orgLocationName = (() => {
-    if (!isOrgStaff || !user) return '';
-    const matchedUser = users.find((u) => u.email === user.email || u.id === user.id);
-    const loc = locations.find((l) => l.id === matchedUser?.assignedLocationId);
-    return loc?.name ?? locations[0]?.name ?? 'Prishtina Mall';
-  })();
+  const [items, setItems] = useState<SearchableItem[]>(() => readLocalItems());
+  const [type, setType] = useState<Extract<ItemKind, "LOST" | "FOUND">>("LOST");
+  const [title, setTitle] = useState("");
+  const [category, setCategory] = useState<string>(DEFAULT_CATEGORIES[0]);
+  const [municipality, setMunicipality] = useState<string>(KOSOVO_MUNICIPALITIES[0]);
+  const [locationDetail, setLocationDetail] = useState("");
+  const [contactInfo, setContactInfo] = useState("");
+  const [description, setDescription] = useState("");
+  const [photoPreview, setPhotoPreview] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const {
-    register,
-    handleSubmit,
-    setValue,
-    formState: { errors, isSubmitting },
-  } = useForm<PublishFormData>({
-    resolver: zodResolver(publishSchema),
-    defaultValues: {
-      type: 'FOUND',
-      category: 'Dokumente & Kuleta',
-      location: 'Prishtina Mall',
-      dateOccurred: new Date().toISOString().slice(0, 10),
-      imageUrl: '',
-    },
-  });
-
-  useEffect(() => {
-    if (isOrgStaff) {
-      setValue('type', 'FOUND');
-      if (orgLocationName) {
-        setValue('location', orgLocationName);
-      }
+  const allKnownItems = useMemo(() => {
+    const fromStorage = readLocalItems();
+    const map = new Map<string | number, SearchableItem>();
+    for (const entry of [...items, ...fromStorage]) {
+      map.set(entry.id, entry);
     }
-  }, [isOrgStaff, orgLocationName, setValue]);
+    return Array.from(map.values());
+  }, [items]);
 
-  const onSubmit = async (data: PublishFormData) => {
-    const previewUrl = photos[0] ? URL.createObjectURL(photos[0]) : undefined;
+  const handlePhotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
 
-    addItem({
-      title: data.title,
-      description: data.description,
-      type: data.type,
-      category: data.category,
-      location: data.location,
-      dateOccurred: data.dateOccurred,
-      imageUrl: previewUrl || data.imageUrl || undefined,
-      organizationName: isOrgStaff ? data.location : undefined,
-    });
+    if (!file.type.startsWith("image/")) {
+      setError("Zgjidhni një skedar imazhi (JPG, PNG, WEBP).");
+      return;
+    }
 
-    setSubmitted(true);
-    setTimeout(() => navigate('/'), 900);
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        setPhotoPreview(reader.result);
+        setError(null);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleRemovePhoto = () => {
+    setPhotoPreview(null);
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setSuccessMessage(null);
+
+    if (title.trim().length < 2) {
+      setError("Shkruani një titull të qartë për shpalljen.");
+      return;
+    }
+
+    if (description.trim().length < 5) {
+      setError("Shtoni një përshkrim të shkurtër (të paktën 5 karaktere).");
+      return;
+    }
+
+    setIsSubmitting(true);
+
+    const newItem: SearchableItem & {
+      locationDetail?: string;
+      contactInfo?: string;
+      photoUrl?: string | null;
+    } = {
+      id: Date.now(),
+      title: title.trim(),
+      description: description.trim(),
+      municipality,
+      category,
+      type,
+      locationDetail: locationDetail.trim(),
+      contactInfo: contactInfo.trim(),
+      photoUrl: photoPreview,
+      createdAt: new Date().toISOString(),
+    };
+
+    try {
+      const apiBase = import.meta.env.VITE_API_BASE_URL as string | undefined;
+      const token = localStorage.getItem("kthema_token");
+
+      if (apiBase) {
+        const res = await fetch(`${apiBase.replace(/\/+$/, "")}/Items`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          },
+          body: JSON.stringify(newItem),
+        });
+
+        if (res.ok) {
+          const created = (await res.json().catch(() => null)) as SearchableItem | null;
+          const finalId = created?.id ?? newItem.id;
+          const updated = [{ ...newItem, id: finalId }, ...allKnownItems];
+          setItems(updated);
+          writeLocalItems(updated);
+          setSuccessMessage("Shpallja u publikua me sukses.");
+          navigate(`/items/${finalId}`);
+          return;
+        }
+      }
+
+      // Fallback i pastër lokal kur backend-i nuk është i lidhur ose nuk ka DB aktive
+      const updated = [newItem, ...allKnownItems];
+      setItems(updated);
+      writeLocalItems(updated);
+      setSuccessMessage("Shpallja u ruajt lokalisht për verifikim të frontend-it.");
+      setTitle("");
+      setLocationDetail("");
+      setContactInfo("");
+      setDescription("");
+      setPhotoPreview(null);
+    } catch {
+      const updated = [newItem, ...allKnownItems];
+      setItems(updated);
+      writeLocalItems(updated);
+      setSuccessMessage("API nuk u arrit; shpallja u ruajt lokalisht për verifikim.");
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
-    <div className="animate-fade-up mx-auto max-w-2xl overflow-hidden rounded-3xl border border-slate-200/90 bg-white shadow-sm">
-      <div className="relative overflow-hidden bg-gradient-to-r from-slate-900 via-blue-950 to-indigo-950 px-6 py-6 text-white sm:px-8">
-        <div className="pointer-events-none absolute -top-16 -right-16 h-44 w-44 rounded-full bg-blue-500/25 blur-2xl" />
-        <div className="relative">
-          <div className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/10 px-2.5 py-0.5 text-[11px] font-medium text-blue-100">
-            <Sparkles className="h-3 w-3" />
-            Njoftim i ri
-          </div>
-          <h1 className="mt-2 text-2xl font-bold tracking-tight">Publiko njoftim të ri</h1>
-          <p className="mt-1 text-sm text-slate-300">
-            {isOrgStaff
-              ? `Si staf i administratës, publikoni sende të gjetura për zonën ${orgLocationName}.`
-              : 'Plotëso të dhënat e sendit të humbur ose të gjetur.'}
-          </p>
-        </div>
+    <section className="mx-auto max-w-3xl px-4 py-8">
+      <div className="mb-6">
+        <h1 className="text-2xl font-bold text-gray-900">Publiko shpallje</h1>
+        <p className="mt-1 text-sm text-gray-600">
+          Regjistro një send të humbur ose të gjetur dhe kontrollo automatikisht nëse ka përputhje.
+        </p>
       </div>
 
-      <div className="p-6 sm:p-8">
-        {submitted && (
-          <div className="mb-5 flex items-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800">
-            <CheckCircle2 className="h-4 w-4 shrink-0" />
-            Njoftimi u ruajt. Po kthehesh te faqja kryesore...
+      <form
+        onSubmit={handleSubmit}
+        className="space-y-5 rounded-2xl border border-gray-200 bg-white p-6 shadow-sm"
+      >
+        <div>
+          <span className="block text-sm font-medium text-gray-800">Lloji i shpalljes</span>
+          <div className="mt-2 grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => setType("LOST")}
+              className={`rounded-xl border px-4 py-2.5 text-sm font-medium transition ${
+                type === "LOST"
+                  ? "border-gray-900 bg-gray-900 text-white"
+                  : "border-gray-300 bg-white text-gray-800 hover:bg-gray-50"
+              }`}
+            >
+              Produkt i humbur
+            </button>
+            <button
+              type="button"
+              onClick={() => setType("FOUND")}
+              className={`rounded-xl border px-4 py-2.5 text-sm font-medium transition ${
+                type === "FOUND"
+                  ? "border-gray-900 bg-gray-900 text-white"
+                  : "border-gray-300 bg-white text-gray-800 hover:bg-gray-50"
+              }`}
+            >
+              Produkt i gjetur
+            </button>
+          </div>
+        </div>
+
+        <div>
+          <label htmlFor="publish-title" className="block text-sm font-medium text-gray-800">
+            Titulli
+          </label>
+          <input
+            id="publish-title"
+            type="text"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="p.sh. Çelësa makine, Kuletë e zezë, Pasaportë"
+            className="mt-1.5 w-full rounded-xl border border-gray-300 px-3.5 py-2.5 text-sm focus:border-gray-900 focus:outline-none"
+          />
+
+          <PublishSimilarMatches
+            items={allKnownItems}
+            title={title}
+            municipality={municipality}
+            type={type}
+            onOpenItem={(item) => navigate(`/items/${item.id}`)}
+            onApplyDraftFromItem={(item) => {
+              if (item.category) setCategory(item.category);
+              if (item.municipality) setMunicipality(item.municipality);
+              if (item.description && !description.trim()) {
+                setDescription(item.description);
+              }
+            }}
+          />
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div>
+            <label htmlFor="publish-category" className="block text-sm font-medium text-gray-800">
+              Kategoria
+            </label>
+            <select
+              id="publish-category"
+              value={category}
+              onChange={(e) => setCategory(e.target.value)}
+              className="mt-1.5 w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm focus:border-gray-900 focus:outline-none"
+            >
+              {DEFAULT_CATEGORIES.map((cat) => (
+                <option key={cat} value={cat}>
+                  {cat}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label htmlFor="publish-municipality" className="block text-sm font-medium text-gray-800">
+              Komuna
+            </label>
+            <select
+              id="publish-municipality"
+              value={municipality}
+              onChange={(e) => setMunicipality(e.target.value)}
+              className="mt-1.5 w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm focus:border-gray-900 focus:outline-none"
+            >
+              {KOSOVO_MUNICIPALITIES.map((muni) => (
+                <option key={muni} value={muni}>
+                  {muni}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div>
+            <label htmlFor="publish-location" className="block text-sm font-medium text-gray-800">
+              Vendi i saktë / lagjja
+            </label>
+            <input
+              id="publish-location"
+              type="text"
+              value={locationDetail}
+              onChange={(e) => setLocationDetail(e.target.value)}
+              placeholder="p.sh. Sheshi Skënderbeu, Ulpianë"
+              className="mt-1.5 w-full rounded-xl border border-gray-300 px-3.5 py-2.5 text-sm focus:border-gray-900 focus:outline-none"
+            />
+          </div>
+
+          <div>
+            <label htmlFor="publish-contact" className="block text-sm font-medium text-gray-800">
+              Kontakt (telefon ose email)
+            </label>
+            <input
+              id="publish-contact"
+              type="text"
+              value={contactInfo}
+              onChange={(e) => setContactInfo(e.target.value)}
+              placeholder="p.sh. +383 44 000 000"
+              className="mt-1.5 w-full rounded-xl border border-gray-300 px-3.5 py-2.5 text-sm focus:border-gray-900 focus:outline-none"
+            />
+          </div>
+        </div>
+
+        <div>
+          <label htmlFor="publish-description" className="block text-sm font-medium text-gray-800">
+            Përshkrimi
+          </label>
+          <textarea
+            id="publish-description"
+            rows={4}
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            placeholder="Shenja dalluese, ora e përafërt, ngjyra ose detaje që ndihmojnë identifikimin..."
+            className="mt-1.5 w-full rounded-xl border border-gray-300 px-3.5 py-2.5 text-sm focus:border-gray-900 focus:outline-none"
+          />
+        </div>
+
+        <div>
+          <label htmlFor="publish-photo" className="block text-sm font-medium text-gray-800">
+            Foto (opsionale)
+          </label>
+          <input
+            id="publish-photo"
+            type="file"
+            accept="image/*"
+            onChange={handlePhotoChange}
+            className="mt-1.5 block w-full text-sm text-gray-600 file:mr-4 file:rounded-lg file:border-0 file:bg-gray-100 file:px-3.5 file:py-2 file:text-sm file:font-medium file:text-gray-800 hover:file:bg-gray-200"
+          />
+
+          {photoPreview && (
+            <div className="mt-3 flex items-start gap-3">
+              <img
+                src={photoPreview}
+                alt="Parashikimi i fotos"
+                className="h-24 w-24 rounded-xl border object-cover"
+              />
+              <button
+                type="button"
+                onClick={handleRemovePhoto}
+                className="rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50"
+              >
+                Hiq foton
+              </button>
+            </div>
+          )}
+        </div>
+
+        {error && (
+          <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+            {error}
           </div>
         )}
 
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
-          <div>
-            <label className="block text-sm font-medium text-slate-700">Lloji i njoftimit</label>
-            <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <label className="flex cursor-pointer items-center gap-2.5 rounded-2xl border border-slate-300 px-4 py-3 text-sm font-medium transition has-checked:border-blue-600 has-checked:bg-blue-50/70">
-                <input type="radio" value="FOUND" {...register('type')} className="accent-blue-600" />
-                I gjetur
-              </label>
-              <label
-                className={`flex items-center gap-2.5 rounded-2xl border border-slate-300 px-4 py-3 text-sm font-medium transition has-checked:border-blue-600 has-checked:bg-blue-50/70 ${
-                  isOrgStaff ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'
-                }`}
-              >
-                <input
-                  type="radio"
-                  value="LOST"
-                  disabled={isOrgStaff}
-                  {...register('type')}
-                  className="accent-blue-600"
-                />
-                I humbur
-              </label>
-            </div>
+        {successMessage && (
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+            {successMessage}
           </div>
+        )}
 
-          <div>
-            <label className="block text-sm font-medium text-slate-700">Titulli</label>
-            <input
-              {...register('title')}
-              placeholder="p.sh. Çelësa apartamenti me varëse"
-              className="mt-1.5 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15"
-            />
-            {errors.title && <p className="mt-1 text-xs text-rose-600">{errors.title.message}</p>}
-          </div>
-
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div>
-              <label className="block text-sm font-medium text-slate-700">Kategoria</label>
-              <select
-                {...register('category')}
-                className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15"
-              >
-                <option value="Dokumente & Kuleta">Dokumente & Kuleta</option>
-                <option value="Çelësa">Çelësa</option>
-                <option value="Elektronikë">Elektronikë</option>
-                <option value="Veshje & Çanta">Veshje & Çanta</option>
-                <option value="Të tjera">Të tjera</option>
-              </select>
-              {errors.category && (
-                <p className="mt-1 text-xs text-rose-600">{errors.category.message}</p>
-              )}
-            </div>
-
-            <div>
-              <label className="block text-sm font-medium text-slate-700">Data</label>
-              <input
-                type="date"
-                {...register('dateOccurred')}
-                className="mt-1.5 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15"
-              />
-              {errors.dateOccurred && (
-                <p className="mt-1 text-xs text-rose-600">{errors.dateOccurred.message}</p>
-              )}
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-slate-700">Lokacioni</label>
-            <select
-              {...register('location')}
-              disabled={isOrgStaff}
-              className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15 disabled:bg-slate-100"
-            >
-              {locations
-                .filter((loc) => loc.isActive)
-                .map((loc) => (
-                  <option key={loc.id} value={loc.name}>
-                    {loc.name} ({loc.city})
-                  </option>
-                ))}
-            </select>
-            {errors.location && (
-              <p className="mt-1 text-xs text-rose-600">{errors.location.message}</p>
-            )}
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-slate-700">
-              Fotot e sendit (opsionale)
-            </label>
-            <div className="mt-1.5">
-              <PhotoUploadField files={photos} onChange={setPhotos} maxFiles={5} />
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-slate-700">Përshkrimi</label>
-            <textarea
-              rows={4}
-              {...register('description')}
-              placeholder="Jepni detaje dalluese pa ekspozuar informacione sensitive..."
-              className="mt-1.5 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15"
-            />
-            {errors.description && (
-              <p className="mt-1 text-xs text-rose-600">{errors.description.message}</p>
-            )}
-          </div>
-
-          <div className="flex flex-col-reverse gap-3 pt-2 sm:flex-row sm:justify-end">
-            <button
-              type="button"
-              onClick={() => navigate('/')}
-              className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
-            >
-              Anulo
-            </button>
-            <button
-              type="submit"
-              disabled={isSubmitting}
-              className="rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-5 py-2.5 text-sm font-medium text-white shadow-sm transition hover:-translate-y-0.5 hover:from-blue-700 hover:to-indigo-700 disabled:opacity-60"
-            >
-              Publiko njoftimin
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+        <div className="flex items-center justify-end gap-3 pt-2">
+          <button
+            type="button"
+            onClick={() => navigate("/")}
+            className="rounded-xl border border-gray-300 px-4 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50"
+          >
+            Anulo
+          </button>
+          <button
+            type="submit"
+            disabled={isSubmitting}
+            className="rounded-xl bg-gray-900 px-5 py-2.5 text-sm font-medium text-white hover:bg-gray-800 disabled:opacity-60"
+          >
+            {isSubmitting ? "Duke publikuar..." : "Publiko shpalljen"}
+          </button>
+        </div>
+      </form>
+    </section>
   );
-}
+};
+
+export default PublishPage;
