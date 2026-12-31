@@ -1,6 +1,7 @@
 ﻿using System.ComponentModel.DataAnnotations;
 using Kthema.API.Enums;
 
+
 namespace Kthema.API.Models
 {
     public class Item
@@ -32,5 +33,11 @@ namespace Kthema.API.Models
         public string Location { get; set; } = string.Empty;
 
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+
+        [StringLength(500)]
+        public string? ImageUrl { get; set; }
+
+        public ItemStatus Status { get; set; } = ItemStatus.Active;
+
     }
 }

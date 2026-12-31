@@ -1,6 +1,8 @@
-import { apiClient } from './client';
 
-export interface LoginResponse {
+import { apiClient } from './client';
+import type { User } from '../types';
+
+interface LoginApiResponse {
   message: string;
   token: string;
   user: {
@@ -8,11 +10,16 @@ export interface LoginResponse {
     firstName: string;
     lastName: string;
     email: string;
-    role: 'USER' | 'ORG_STAFF' | 'ADMIN';
+    role: User['role'];
   };
 }
 
-export interface RegisterPayload {
+export interface LoginResult {
+  token: string;
+  user: User;
+}
+
+export interface RegisterRequest {
   firstName: string;
   lastName: string;
   email: string;
@@ -20,19 +27,65 @@ export interface RegisterPayload {
   password: string;
 }
 
+interface MessageResponse {
+  message: string;
+}
+
+export async function register(
+  data: RegisterRequest
+): Promise<string> {
+  const response = await apiClient.post<MessageResponse>(
+    '/Auth/register',
+    {
+      firstName: data.firstName.trim(),
+      lastName: data.lastName.trim(),
+      email: data.email.trim(),
+      phoneNumber: data.phoneNumber.trim(),
+      password: data.password,
+    }
+  );
+
+  return response.data.message;
+}
+
+export async function verifyEmail(token: string): Promise<string> {
+  const response = await apiClient.get<MessageResponse>(
+    '/Auth/verify-email',
+    {
+      params: { token },
+    }
+  );
+
+  return response.data.message;
+}
+
 export async function login(
   email: string,
   password: string
-): Promise<LoginResponse> {
-  const response = await apiClient.post<LoginResponse>('/Auth/login', {
-    email,
-    password,
-  });
+): Promise<LoginResult> {
+  const response = await apiClient.post<LoginApiResponse>(
+    '/Auth/login',
+    {
+      email: email.trim(),
+      password,
+    }
+  );
 
-  return response.data;
-}
+  const data = response.data;
 
-export async function register(payload: RegisterPayload): Promise<{ message?: string }> {
-  const response = await apiClient.post<{ message?: string }>('/Auth/register', payload);
-  return response.data;
+  if (!data.token || !data.user) {
+    throw new Error('Përgjigjja nga serveri nuk është valide.');
+  }
+
+  const user: User = {
+    id: String(data.user.id),
+    fullName: `${data.user.firstName} ${data.user.lastName}`.trim(),
+    email: data.user.email,
+    role: data.user.role,
+  };
+
+  return {
+    token: data.token,
+    user,
+  };
 }
