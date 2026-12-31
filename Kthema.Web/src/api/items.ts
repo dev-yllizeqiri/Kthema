@@ -1,30 +1,58 @@
-export async function submitItemWithPhotos(
-  title: string,
-  photos: File[],
-  token?: string
-) {
-  const formData = new FormData();
-  formData.append("title", title);
+import { apiClient } from './client';
 
-  for (const photo of photos) {
-    formData.append("photos", photo);
-  }
+export type ApiItemType = 'LOST' | 'FOUND' | 'Lost' | 'Found';
 
-  const headers: HeadersInit = {};
-  if (token) {
-    headers.Authorization = `Bearer ${token}`;
-  }
+export interface ItemResponseDto {
+  id: number;
+  title: string;
+  description: string;
+  type: ApiItemType;
+  categoryId: number;
+  categoryName: string;
+  location: string;
+  createdAt: string;
+  userId: number;
+  publishedBy?: string | null;
+}
 
-  const res = await fetch("/api/items", {
-    method: "POST",
-    headers,
-    body: formData,
-  });
+export interface CreateItemPayload {
+  title: string;
+  description: string;
+  type: ApiItemType;
+  categoryId: number;
+  location: string;
+}
 
-  const rawText = await res.text();
-  if (!res.ok) {
-    throw new Error(`Gabim ${res.status}: ${rawText || "Dështoi ngarkimi i fotos"}`);
-  }
+export interface UpdateItemPayload {
+  title: string;
+  description: string;
+  type: ApiItemType;
+  categoryId: number;
+  location: string;
+}
 
-  return rawText ? JSON.parse(rawText) : null;
+export async function getItems(): Promise<ItemResponseDto[]> {
+  const response = await apiClient.get<ItemResponseDto[]>('/Items');
+  return response.data;
+}
+
+export async function getItemById(id: number | string): Promise<ItemResponseDto> {
+  const response = await apiClient.get<ItemResponseDto>(`/Items/${id}`);
+  return response.data;
+}
+
+export async function createItem(payload: CreateItemPayload): Promise<ItemResponseDto> {
+  const response = await apiClient.post<ItemResponseDto>('/Items', payload);
+  return response.data;
+}
+
+export async function updateItem(
+  id: number | string,
+  payload: UpdateItemPayload
+): Promise<void> {
+  await apiClient.put(`/Items/${id}`, payload);
+}
+
+export async function deleteItem(id: number | string): Promise<void> {
+  await apiClient.delete(`/Items/${id}`);
 }
