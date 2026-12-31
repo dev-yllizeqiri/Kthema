@@ -140,7 +140,8 @@ namespace Kthema.API.Controllers
                     user.Id,
                     user.FirstName,
                     user.LastName,
-                    user.Email
+                    user.Email,
+                    role = user.Role
                 }
             });
 
