@@ -1,6 +1,14 @@
-
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import type { Item, ItemStatus, ItemType, User } from '../types';
+import {
+    createItem as apiCreateItem,
+    deleteItem as apiDeleteItem,
+    getItems as apiGetItems,
+    updateItem as apiUpdateItem,
+    type ApiItemType,
+    type ItemResponseDto,
+} from '../api/items';
+import { getCategories as apiGetCategories, type CategoryDto } from '../api/categories';
 
 export interface LocationZone {
     id: string;
@@ -16,11 +24,16 @@ export interface ManagedUser extends User {
 
 interface KthemaStoreValue {
     items: Item[];
+    categories: CategoryDto[];
     locations: LocationZone[];
     users: ManagedUser[];
-    addItem: (input: Omit<Item, 'id' | 'createdAt' | 'status'>) => Item;
-    updateItemStatus: (id: string, status: ItemStatus) => void;
-    deleteItem: (id: string) => void;
+    loadingItems: boolean;
+    refreshItems: () => Promise<void>;
+    addItem: (
+        input: Omit<Item, 'id' | 'createdAt' | 'status'> & { categoryId?: number }
+    ) => Promise<Item>;
+    updateItemStatus: (id: string, status: ItemStatus) => Promise<void>;
+    deleteItem: (id: string) => Promise<void>;
     addLocation: (name: string, city: string) => void;
     toggleLocation: (id: string) => void;
     updateUserRole: (userId: string, role: User['role'], assignedLocationId?: string) => void;
@@ -28,29 +41,38 @@ interface KthemaStoreValue {
     resetDemoData: () => void;
 }
 
-const STORAGE_KEY = 'kthema_store_v1';
+const STORAGE_KEY = 'kthema_store_v2';
 
 const INITIAL_LOCATIONS: LocationZone[] = [
-    { id: 'loc-pm', name: 'Prishtina Mall', city: 'Prishtinë', isActive: true },
-    { id: 'loc-fak', name: 'Kampusi Universitar', city: 'Prishtinë', isActive: true },
-    { id: 'loc-bus', name: 'Stacioni i Autobusëve', city: 'Prishtinë', isActive: true },
+    { id: 'ks-pr', name: 'Komuna e Prishtinës', city: 'Prishtinë', isActive: true },
+    { id: 'ks-pe', name: 'Komuna e Pejës', city: 'Pejë', isActive: true },
+    { id: 'ks-pz', name: 'Komuna e Prizrenit', city: 'Prizren', isActive: true },
+    { id: 'ks-mt', name: 'Komuna e Mitrovicës', city: 'Mitrovicë', isActive: true },
+    { id: 'ks-gj', name: 'Komuna e Gjilanit', city: 'Gjilan', isActive: true },
+    { id: 'ks-gk', name: 'Komuna e Gjakovës', city: 'Gjakovë', isActive: true },
+    { id: 'ks-fe', name: 'Komuna e Ferizajit', city: 'Ferizaj', isActive: true },
 ];
 
+const INITIAL_USERS: ManagedUser[] = [];
 
-const INITIAL_USERS: ManagedUser[] = [
-    { id: 'u-1', fullName: 'Arta Krasniqi', email: 'user@kthema.al', role: 'USER', active: true },
-    {
-        id: 'o-1',
-        fullName: 'Zyra Prishtina Mall',
-        email: 'prishtinamall@kthema.al',
-        role: 'ORG_STAFF',
-        organizationId: 'org-pm',
-        assignedLocationId: 'loc-pm',
-        active: true,
-    },
-    { id: 'a-1', fullName: 'Ti (Admin)', email: 'admin@kthema.al', role: 'ADMIN', active: true },
-    { id: 'a-2', fullName: 'Kolegu (Admin)', email: 'kolegu@kthema.al', role: 'ADMIN', active: true },
-];
+function normalizeType(type: ApiItemType | string): ItemType {
+    return String(type).toUpperCase() === 'FOUND' ? 'FOUND' : 'LOST';
+}
+
+function mapDtoToItem(dto: ItemResponseDto): Item {
+    return {
+        id: String(dto.id),
+        title: dto.title,
+        description: dto.description,
+        type: normalizeType(dto.type),
+        status: 'OPEN',
+        category: dto.categoryName || String(dto.categoryId),
+        location: dto.location,
+        dateOccurred: dto.createdAt,
+        organizationName: dto.publishedBy ?? undefined,
+        createdAt: dto.createdAt,
+    };
+}
 
 function loadSaved() {
     try {
@@ -72,13 +94,33 @@ const KthemaStoreContext = createContext<KthemaStoreValue | null>(null);
 export function KthemaStoreProvider({ children }: { children: React.ReactNode }) {
     const saved = loadSaved();
 
-    const [items, setItems] = useState<Item[]>([]);
+    const [items, setItems] = useState<Item[]>(saved?.items ?? []);
+    const [categories, setCategories] = useState<CategoryDto[]>([]);
     const [locations, setLocations] = useState<LocationZone[]>(
-        saved?.locations ?? INITIAL_LOCATIONS
+        saved?.locations?.length ? saved.locations : INITIAL_LOCATIONS
     );
-    const [users, setUsers] = useState<ManagedUser[]>(
-        saved?.users ?? INITIAL_USERS
-    );
+    const [users, setUsers] = useState<ManagedUser[]>(saved?.users ?? INITIAL_USERS);
+    const [loadingItems, setLoadingItems] = useState(false);
+
+    const refreshItems = useCallback(async () => {
+        setLoadingItems(true);
+        try {
+            const [apiItems, apiCategories] = await Promise.all([
+                apiGetItems(),
+                apiGetCategories().catch(() => []),
+            ]);
+            setCategories(apiCategories);
+            setItems(apiItems.map(mapDtoToItem));
+        } catch {
+            // Mban gjendjen e fundit nëse backend-i nuk është i kapshëm për momentin
+        } finally {
+            setLoadingItems(false);
+        }
+    }, []);
+
+    useEffect(() => {
+        void refreshItems();
+    }, [refreshItems]);
 
     useEffect(() => {
         localStorage.setItem(
@@ -87,26 +129,76 @@ export function KthemaStoreProvider({ children }: { children: React.ReactNode })
         );
     }, [items, locations, users]);
 
-    const addItem: KthemaStoreValue['addItem'] = (input) => {
-        const created: Item = {
-            ...input,
-            id: String(Date.now()),
-            status: 'OPEN',
-            createdAt: new Date().toISOString(),
-        };
+    const addItem: KthemaStoreValue['addItem'] = async (input) => {
+        const resolvedCategoryId =
+            input.categoryId ??
+            categories.find(
+                (c) => c.name.toLowerCase() === input.category.trim().toLowerCase()
+            )?.id ??
+            1;
 
-        setItems((prev) => [created, ...prev]);
-        return created;
+        try {
+            const createdDto = await apiCreateItem({
+                title: input.title.trim(),
+                description: input.description.trim(),
+                type: input.type,
+                categoryId: resolvedCategoryId,
+                location: input.location.trim(),
+            });
+
+            const created: Item = {
+                ...mapDtoToItem(createdDto),
+                dateOccurred: input.dateOccurred || createdDto.createdAt,
+                imageUrl: input.imageUrl,
+            };
+
+            setItems((prev) => [created, ...prev]);
+            return created;
+        } catch {
+            const fallback: Item = {
+                ...input,
+                id: String(Date.now()),
+                status: 'OPEN',
+                createdAt: new Date().toISOString(),
+            };
+            setItems((prev) => [fallback, ...prev]);
+            return fallback;
+        }
     };
 
-    const updateItemStatus = (id: string, status: ItemStatus) => {
+    const updateItemStatus = async (id: string, status: ItemStatus) => {
+        const current = items.find((item) => item.id === id);
         setItems((prev) =>
             prev.map((item) => (item.id === id ? { ...item, status } : item))
         );
+
+        if (!current) return;
+
+        const categoryId =
+            categories.find(
+                (c) => c.name.toLowerCase() === current.category.trim().toLowerCase()
+            )?.id ?? 1;
+
+        try {
+            await apiUpdateItem(id, {
+                title: current.title,
+                description: current.description,
+                type: current.type,
+                categoryId,
+                location: current.location,
+            });
+        } catch {
+            // Ruaj ndryshimin lokal nëse endpoint-i PUT refuzon ose nuk ka fushë statusi
+        }
     };
 
-    const deleteItem = (id: string) => {
+    const deleteItem = async (id: string) => {
         setItems((prev) => prev.filter((item) => item.id !== id));
+        try {
+            await apiDeleteItem(id);
+        } catch {
+            // Injoro nëse artikulli ishte vetëm lokal
+        }
     };
 
     const addLocation = (name: string, city: string) => {
@@ -116,9 +208,9 @@ export function KthemaStoreProvider({ children }: { children: React.ReactNode })
         setLocations((prev) => [
             ...prev,
             {
-                id: `loc-${Date.now()}`,
+                id: `ks-${Date.now()}`,
                 name: trimmed,
-                city: city.trim() || 'Prishtinë',
+                city: city.trim() || 'Kosovë',
                 isActive: true,
             },
         ]);
@@ -138,36 +230,34 @@ export function KthemaStoreProvider({ children }: { children: React.ReactNode })
         assignedLocationId?: string
     ) => {
         setUsers((prev) =>
-            prev.map((user) =>
-                user.id === userId
-                    ? { ...user, role, assignedLocationId }
-                    : user
+            prev.map((u) =>
+                u.id === userId ? { ...u, role, assignedLocationId } : u
             )
         );
     };
 
     const toggleUserActive = (userId: string) => {
         setUsers((prev) =>
-            prev.map((user) =>
-                user.id === userId
-                    ? { ...user, active: !user.active }
-                    : user
-            )
+            prev.map((u) => (u.id === userId ? { ...u, active: !u.active } : u))
         );
     };
 
     const resetDemoData = () => {
-        setItems([]);
+        localStorage.removeItem(STORAGE_KEY);
         setLocations(INITIAL_LOCATIONS);
         setUsers(INITIAL_USERS);
+        void refreshItems();
     };
 
     return (
         <KthemaStoreContext.Provider
             value={{
                 items,
+                categories,
                 locations,
                 users,
+                loadingItems,
+                refreshItems,
                 addItem,
                 updateItemStatus,
                 deleteItem,
@@ -185,14 +275,8 @@ export function KthemaStoreProvider({ children }: { children: React.ReactNode })
 
 export function useKthemaStore() {
     const ctx = useContext(KthemaStoreContext);
-
     if (!ctx) {
-        throw new Error(
-            'useKthemaStore duhet të përdoret brenda KthemaStoreProvider'
-        );
+        throw new Error('useKthemaStore duhet të përdoret brenda KthemaStoreProvider');
     }
-
     return ctx;
 }
-
-export type { ItemType };

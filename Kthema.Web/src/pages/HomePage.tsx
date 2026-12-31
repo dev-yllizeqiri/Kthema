@@ -31,7 +31,7 @@ interface PartnerOrg {
 const PARTNERS: PartnerOrg[] = [
   {
     id: 'prishtina-mall',
-    name: 'Prishtina Mall',
+    name: 'Komuna e Prishtinës',
     roleLabel: 'Partner zyrtar',
     city: 'Prishtinë',
     badgeClass: 'from-blue-600 to-indigo-600',
@@ -276,7 +276,7 @@ export function HomePage() {
           <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
             <div>
               <h2 className="text-lg font-bold text-slate-900 sm:text-xl">
-                Info & Kontakt — Kthema
+                Info & Kontakt â€” Kthema
               </h2>
               <p className="text-sm text-slate-500">
                 Na kontaktoni për pyetje, verifikime ose dorëzim të sendeve.
@@ -321,7 +321,7 @@ export function HomePage() {
                 Orari
               </div>
               <p className="mt-1.5 text-sm font-semibold text-slate-900">
-                E hënë – E diel, 08:00 – 21:00
+                E hënë â€“ E diel, 08:00 â€“ 21:00
               </p>
             </div>
           </div>
@@ -332,7 +332,7 @@ export function HomePage() {
                 Në bashkëpunim me
               </span>
               <span className="text-xs text-slate-400">
-                Lëvizje majtas → djathtas · kaloni miun për pauzë
+                Lëvizje majtas â†’ djathtas Â· kaloni miun për pauzë
               </span>
             </div>
 
@@ -347,7 +347,7 @@ export function HomePage() {
                     <div className="min-w-0">
                       <p className="truncate text-sm font-bold text-slate-900">{partner.name}</p>
                       <p className="truncate text-xs text-slate-500">
-                        {partner.roleLabel} · {partner.city}
+                        {partner.roleLabel} Â· {partner.city}
                       </p>
                     </div>
                   </div>

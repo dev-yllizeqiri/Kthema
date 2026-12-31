@@ -34,7 +34,7 @@ export function AdminDashboardPage() {
         <div>
           <h1 className="text-2xl font-bold text-slate-900">Paneli i Administratorit</h1>
           <p className="mt-1 text-sm text-slate-600">
-            Kontroll i plotë mbi shpalljet, lokacionet (si Prishtina Mall) dhe personat/rolet.
+            Kontroll i plotë mbi shpalljet, lokacionet (si Komuna e Prishtinës) dhe personat/rolet.
           </p>
         </div>
         <button
@@ -136,7 +136,7 @@ export function AdminDashboardPage() {
             <input
               value={locName}
               onChange={(e) => setLocName(e.target.value)}
-              placeholder="Emri i lokacionit (p.sh. Prishtina Mall)"
+              placeholder="Emri i lokacionit (p.sh. Komuna e Prishtinës)"
               className="min-w-56 flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm"
             />
             <input
@@ -185,7 +185,7 @@ export function AdminDashboardPage() {
                         onClick={() => toggleLocation(loc.id)}
                         className="rounded-lg border border-slate-300 px-3 py-1 text-xs font-medium hover:bg-slate-50"
                       >
-                        {loc.isActive ? 'Çaktivizo' : 'Aktivizo'}
+                        {loc.isActive ? 'Ã‡aktivizo' : 'Aktivizo'}
                       </button>
                     </td>
                   </tr>
@@ -235,7 +235,7 @@ export function AdminDashboardPage() {
                       }
                       className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs disabled:opacity-40"
                     >
-                      <option value="">—</option>
+                      <option value="">â€”</option>
                       {locations.map((loc) => (
                         <option key={loc.id} value={loc.id}>
                           {loc.name}
